@@ -1,0 +1,123 @@
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: distbench-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: distbench
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - 5432:5432
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: distbench-redis
+    ports:
+      - 6379:6379
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  submission-service:
+    build:
+      context: ../backend
+      dockerfile: submission-service/Dockerfile
+    container_name: distbench-submission
+    environment:
+      - SUBMISSION_PORT=8080
+      - POSTGRES_DSN=postgres://postgres:postgres@postgres:5432/distbench?sslmode=disable
+      - DOCKER_API_VERSION=1.41
+      - REDIS_ADDR=redis:6379
+      - LOG_LEVEL=info
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - 8080:8080
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
+  load-generator:
+    build:
+      context: ../backend
+      dockerfile: load-generator/Dockerfile
+    container_name: distbench-load-gen
+    environment:
+      - LOAD_GEN_PORT=8081
+      - REDIS_ADDR=redis:6379
+      - LOG_LEVEL=info
+      - DEFAULT_BOT_COUNT=100
+      - MAX_CONCURRENT_BOTS=10000
+    depends_on:
+      redis:
+        condition: service_healthy
+    ports:
+      - 8081:8081
+
+  telemetry-service:
+    build:
+      context: ../backend
+      dockerfile: telemetry-service/Dockerfile
+    container_name: distbench-telemetry
+    environment:
+      - TELEMETRY_PORT=8082
+      - REDIS_ADDR=redis:6379
+      - LOG_LEVEL=info
+      - AGGREGATION_WINDOW=5
+    depends_on:
+      redis:
+        condition: service_healthy
+    ports:
+      - 8082:8082
+
+  leaderboard-service:
+    build:
+      context: ../backend
+      dockerfile: leaderboard-service/Dockerfile
+    container_name: distbench-leaderboard
+    environment:
+      - LEADERBOARD_PORT=8083
+      - POSTGRES_DSN=postgres://postgres:postgres@postgres:5432/distbench?sslmode=disable
+      - REDIS_ADDR=redis:6379
+      - LOG_LEVEL=info
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - 8083:8083
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    container_name: distbench-frontend
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8080
+      - NEXT_PUBLIC_TELEMETRY_URL=http://localhost:8082
+      - NEXT_PUBLIC_LEADERBOARD_URL=http://localhost:8083
+    depends_on:
+      - submission-service
+      - telemetry-service
+      - leaderboard-service
+    ports:
+      - 3000:3000
+
+volumes:
+  pgdata:
+
+networks:
+  default:
+    name: distbench-network

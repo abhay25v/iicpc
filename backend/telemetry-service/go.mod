@@ -1,0 +1,1 @@
+module github.com/example/distbench/telemetry-service\n\ngo 1.21\n\nrequire (\n\tgithub.com/example/distbench/shared v0.0.1\n\tgithub.com/gin-gonic/gin v1.9.1\n\tgithub.com/redis/go-redis/v9 v9.0.5\n\tgithub.com/rs/zerolog v1.31.0\n)\n
